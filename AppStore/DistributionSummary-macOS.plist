@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>DancePlayer.pkg</key>
+	<array>
+		<dict>
+			<key>architectures</key>
+			<array>
+				<string>arm64</string>
+			</array>
+			<key>buildNumber</key>
+			<string>1</string>
+			<key>certificate</key>
+			<dict>
+				<key>SHA1</key>
+				<string>5845E269D0F448CFEE31C3C4EB660D833A4718DB</string>
+				<key>dateExpires</key>
+				<string>28.10.27</string>
+				<key>type</key>
+				<string>Cloud Managed Apple Distribution</string>
+			</dict>
+			<key>entitlements</key>
+			<dict>
+				<key>com.apple.application-identifier</key>
+				<string>G5TABJE8Q2.com.gerald.DancePlayer</string>
+				<key>com.apple.developer.team-identifier</key>
+				<string>G5TABJE8Q2</string>
+				<key>com.apple.security.app-sandbox</key>
+				<true/>
+				<key>com.apple.security.files.bookmarks.app-scope</key>
+				<true/>
+				<key>com.apple.security.files.user-selected.read-write</key>
+				<true/>
+				<key>com.apple.security.network.client</key>
+				<true/>
+			</dict>
+			<key>name</key>
+			<string>DancePlayer.app</string>
+			<key>profile</key>
+			<dict>
+				<key>UUID</key>
+				<string>05ac9c67-0a21-48f8-83e8-feb9c084ed4b</string>
+				<key>dateExpires</key>
+				<string>28.10.27</string>
+				<key>name</key>
+				<string>Mac Team Store Provisioning Profile: com.gerald.DancePlayer</string>
+			</dict>
+			<key>symbols</key>
+			<true/>
+			<key>team</key>
+			<dict>
+				<key>id</key>
+				<string>G5TABJE8Q2</string>
+				<key>name</key>
+				<string></string>
+			</dict>
+			<key>versionNumber</key>
+			<string>1.0</string>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,23 @@
+{
+  "images": [
+    {
+      "filename": "FinalIconLatin.png",
+      "idiom": "universal",
+      "scale": "1x"
+    },
+    {
+      "filename": "FinalIconLatin@2x.png",
+      "idiom": "universal",
+      "scale": "2x"
+    },
+    {
+      "filename": "FinalIconLatin@3x.png",
+      "idiom": "universal",
+      "scale": "3x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
