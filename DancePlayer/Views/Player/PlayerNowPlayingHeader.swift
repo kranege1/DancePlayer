@@ -197,48 +197,49 @@ struct PlayerNowPlayingHeroView: View {
 
 struct PlayerTransportBar: View {
     let isCompact: Bool
+    var accent: Color = .white
     
     @Bindable private var engine = AudioEngineService.shared
     @Bindable private var queue = QueueController.shared
     
+    private func skipButton(_ systemName: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .frame(width: 46, height: 46)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+    
     var body: some View {
-        HStack(spacing: isCompact ? 36 : 44) {
-            Button(action: { queue.previous() }) {
-                Image(systemName: "backward.fill")
-                    .font(.system(size: isCompact ? 20 : 22, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.9))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Previous track")
+        HStack(spacing: isCompact ? 22 : 30) {
+            skipButton("backward.fill", label: "Previous track") { queue.previous() }
             
             Button(action: { queue.togglePlayPause() }) {
-                Image(systemName: engine.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: isCompact ? 48 : 52))
-                    .foregroundColor(.white)
+                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(.white)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 66, height: 66)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.space, modifiers: [])
+            .glassEffect(.regular.tint(accent.opacity(0.75)).interactive(), in: .circle)
+            .shadow(color: accent.opacity(engine.isPlaying ? 0.65 : 0.35), radius: engine.isPlaying ? 18 : 10)
+            .animation(.easeInOut(duration: 0.4), value: engine.isPlaying)
             .accessibilityLabel(engine.isPlaying ? "Pause" : "Play")
             
-            Button(action: { queue.next() }) {
-                Image(systemName: "forward.fill")
-                    .font(.system(size: isCompact ? 20 : 22, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.9))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Next track")
+            skipButton("forward.fill", label: "Next track") { queue.next() }
         }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: .capsule)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, isCompact ? 8 : 10)
-        .background(Color(white: 0.08))
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.white.opacity(0.06))
-                .frame(height: 1)
-        }
+        .padding(.top, 6)
+        .padding(.bottom, isCompact ? 2 : 10)
     }
 }

@@ -278,46 +278,25 @@ struct PlayerNextBreakCard: View {
     }
     
     private var breakModeSelector: some View {
-        HStack(spacing: 2) {
-            ForEach(BreakMode.allCases) { mode in
-                let isSelected = queue.breakMode == mode
+        GlassSegmentedPicker(
+            selection: $queue.breakMode,
+            options: Array(BreakMode.allCases),
+            tint: accent
+        ) { mode, isSelected in
+            HStack(spacing: 4) {
+                Image(systemName: mode.iconName)
+                    .font(.system(size: 11, weight: .semibold))
                 
-                Button(action: {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
-                        queue.breakMode = mode
-                    }
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: mode.iconName)
-                            .font(.system(size: isCompact ? 11 : 10, weight: .semibold))
-                        
-                        if !isCompact {
-                            Text(mode.shortName)
-                                .font(playerFont(11, weight: .semibold))
-                                .lineLimit(1)
-                        }
-                    }
-                    .foregroundColor(isSelected ? .white : .white.opacity(0.7))
-                    .padding(.horizontal, isCompact ? 0 : 9)
-                    .frame(minWidth: isCompact ? 30 : nil)
-                    .frame(height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(isSelected ? accent : Color.clear)
-                    )
-                    .contentShape(Rectangle())
+                if !isCompact {
+                    Text(mode.shortName)
+                        .font(playerFont(11, weight: .semibold))
+                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
-                .help(mode.displayName)
-                .accessibilityLabel(mode.displayName)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
+            .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.65))
+            .accessibilityLabel(mode.displayName)
         }
-        .padding(2)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.black.opacity(0.28))
-        )
+        .fixedSize()
     }
     
     private func breakOptionToggle(
@@ -521,7 +500,7 @@ struct PlayerUpNextSheet: View {
                 }
                 .padding(16)
             }
-            .background(Color(white: 0.08))
+            .background(FuturisticBackground(accent: accent))
             .navigationTitle("Up Next")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

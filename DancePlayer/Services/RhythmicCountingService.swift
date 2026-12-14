@@ -122,8 +122,20 @@ public final class RhythmicCountingService: @unchecked Sendable {
             AudioEngineService.shared.musicVolumeMultiplier = musicFactor
             
             let effectiveVoiceVolume = settings.audioCountVolume * Double(voiceFactor)
+            let beatLen = (tokenIndex >= 0 && tokenIndex < self.beatLengths.count) ? self.beatLengths[tokenIndex] : 1.0
+            let clickLevel: AudioEngineService.ClickLevel
+            if isDownbeatToken {
+                clickLevel = .downbeat
+            } else if focusIndices.contains(tokenIndex) {
+                clickLevel = .focus
+            } else if beatLen < 0.99 {
+                clickLevel = .subdivision
+            } else {
+                clickLevel = .beat
+            }
+            
             triggerSensoryFeedback(
-                danceType: track.danceType,
+                clickLevel: clickLevel,
                 isDownbeat: isDownbeatToken,
                 mode: settings.audioCountMode,
                 volume: effectiveVoiceVolume,
@@ -329,7 +341,13 @@ public final class RhythmicCountingService: @unchecked Sendable {
         }
     }
     
-    private func triggerSensoryFeedback(danceType: DanceType = .other, isDownbeat: Bool, mode: AudioCountMode, volume: Double, hapticsEnabled: Bool) {
+    private func triggerSensoryFeedback(
+        clickLevel: AudioEngineService.ClickLevel,
+        isDownbeat: Bool,
+        mode: AudioCountMode,
+        volume: Double,
+        hapticsEnabled: Bool
+    ) {
         // Haptic feedback on supported iOS devices (guarded by user setting, default OFF)
         #if canImport(UIKit)
         if hapticsEnabled {
@@ -345,19 +363,7 @@ public final class RhythmicCountingService: @unchecked Sendable {
         }
         #endif
         
-        // Audio count clicks & voice playback
-        guard mode != .muted, volume > 0 else { return }
-        
-        switch mode {
-        case .voice:
-            if !activeToken.isEmpty {
-                VoiceCountingAudioPlayer.shared.playCount(token: activeToken, danceType: danceType, isBeat1: isDownbeat, volume: Float(volume))
-            }
-        case .metronome:
-            let soundKey = isDownbeat ? "metronome_hi" : "metronome_lo"
-            VoiceCountingAudioPlayer.shared.playCount(token: soundKey, danceType: danceType, isBeat1: isDownbeat, volume: Float(volume))
-        case .muted:
-            break
-        }
+        guard mode == .metronome, volume > 0 else { return }
+        AudioEngineService.shared.playClick(level: clickLevel, volume: Float(volume))
     }
 }

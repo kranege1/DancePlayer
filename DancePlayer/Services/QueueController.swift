@@ -292,11 +292,9 @@ public final class QueueController: @unchecked Sendable {
     private func setAuxiliaryPlaybackPaused(_ paused: Bool) {
         if paused {
             ApplausePlayerService.shared.pausePlayback()
-            VoiceCountingAudioPlayer.shared.pausePlayback()
             AnnouncementService.shared.pausePlayback()
         } else {
             ApplausePlayerService.shared.resumePlayback()
-            VoiceCountingAudioPlayer.shared.resumePlayback()
             AnnouncementService.shared.resumePlayback()
         }
     }
@@ -478,8 +476,8 @@ public final class QueueController: @unchecked Sendable {
                 
                 // 2. Countdown audio beeps at 3, 2, 1 between announcement and song start
                 if mode == .countdown && self.breakRemainingSec <= 3 && self.breakRemainingSec > 0 {
-                    let soundKey = (Int(self.breakRemainingSec) == 1) ? "metronome_hi" : "metronome_lo"
-                    VoiceCountingAudioPlayer.shared.playCount(token: soundKey, volume: 1.0)
+                    let level: AudioEngineService.ClickLevel = (Int(self.breakRemainingSec) == 1) ? .downbeat : .beat
+                    AudioEngineService.shared.playClick(level: level, volume: 1.0)
                 }
                 
                 // 3. Applause filled between the announcement and song start

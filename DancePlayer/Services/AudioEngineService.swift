@@ -65,7 +65,16 @@ public final class AudioEngineService: @unchecked Sendable {
     private let engine: AVAudioEngine
     private let playerNode: AVAudioPlayerNode
     private let timePitchUnit: AVAudioUnitTimePitch
+    private let clickPlayerNode: AVAudioPlayerNode
+    private let clickBuffers: [ClickLevel: AVAudioPCMBuffer]
     private var audioFile: AVAudioFile?
+    
+    public enum ClickLevel: Sendable {
+        case downbeat
+        case focus
+        case beat
+        case subdivision
+    }
     
     // Timing & synchronization
     private var timer: Timer?
@@ -92,6 +101,14 @@ public final class AudioEngineService: @unchecked Sendable {
         var builtEngine: AVAudioEngine!
         var builtPlayer: AVAudioPlayerNode!
         var builtPitch: AVAudioUnitTimePitch!
+        var builtClickPlayer: AVAudioPlayerNode!
+        let clickFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+        let generatedClicks: [ClickLevel: AVAudioPCMBuffer] = [
+            .downbeat: Self.makeClickBuffer(format: clickFormat, freqStart: 1480, freqEnd: 920, durationMs: 32, amplitude: 0.95),
+            .focus: Self.makeClickBuffer(format: clickFormat, freqStart: 1050, freqEnd: 780, durationMs: 24, amplitude: 0.62),
+            .beat: Self.makeClickBuffer(format: clickFormat, freqStart: 760, freqEnd: 620, durationMs: 20, amplitude: 0.40),
+            .subdivision: Self.makeClickBuffer(format: clickFormat, freqStart: 600, freqEnd: 520, durationMs: 14, amplitude: 0.22)
+        ].compactMapValues { $0 }
         
         // `sync` on a global queue may run inline on the caller's thread, so the
         // graph is built with an explicit semaphore hand-off. The work happens
@@ -117,17 +134,21 @@ public final class AudioEngineService: @unchecked Sendable {
             builtEngine = AVAudioEngine()
             builtPlayer = AVAudioPlayerNode()
             builtPitch = AVAudioUnitTimePitch()
+            builtClickPlayer = AVAudioPlayerNode()
             
             // Pitch-preserving time stretch
             builtPitch.overlap = 8.0
             
             builtEngine.attach(builtPlayer)
             builtEngine.attach(builtPitch)
+            builtEngine.attach(builtClickPlayer)
             
             do {
                 try builtEngine.connectNode(builtPlayer, to: builtPitch, format: nil)
                 try builtEngine.connectNode(builtPitch, to: builtEngine.mainMixerNode, format: nil)
+                try builtEngine.connectNode(builtClickPlayer, to: builtEngine.mainMixerNode, format: clickFormat)
                 try builtEngine.start()
+                builtClickPlayer.play()
             } catch {
                 debugLog("Failed to build/start AVAudioEngine: \(error)")
             }
@@ -137,6 +158,8 @@ public final class AudioEngineService: @unchecked Sendable {
         self.engine = builtEngine
         self.playerNode = builtPlayer
         self.timePitchUnit = builtPitch
+        self.clickPlayerNode = builtClickPlayer
+        self.clickBuffers = generatedClicks
         
         // Master volume and mixer balance are persisted settings. Apply them
         // before the first track loads so music and count start on the same
@@ -495,6 +518,54 @@ public final class AudioEngineService: @unchecked Sendable {
             hasPostedFadeOutNotice = false
             NotificationCenter.default.post(name: .trackDidReachEnd, object: nil)
         }
+    }
+    
+    // MARK: - Low-Latency Click Metronome
+    
+    /// Plays a synthesized, accented click directly through the shared AVAudioEngine
+    /// graph so it stays sample-locked to the music without AVAudioPlayer jitter.
+    public func playClick(level: ClickLevel, volume: Float = 1.0) {
+        guard let buffer = clickBuffers[level] else { return }
+        if !engine.isRunning {
+            try? engine.start()
+        }
+        clickPlayerNode.volume = max(0.0, min(1.0, volume))
+        if !clickPlayerNode.isPlaying {
+            clickPlayerNode.play()
+        }
+        clickPlayerNode.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+    }
+    
+    private static func makeClickBuffer(
+        format: AVAudioFormat,
+        freqStart: Double,
+        freqEnd: Double,
+        durationMs: Double,
+        amplitude: Float
+    ) -> AVAudioPCMBuffer? {
+        let sampleRate = format.sampleRate
+        let frameCount = AVAudioFrameCount((durationMs / 1000.0) * sampleRate)
+        guard frameCount > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
+              let channel = buffer.floatChannelData?[0] else {
+            return nil
+        }
+        buffer.frameLength = frameCount
+        
+        var phase = 0.0
+        let total = Double(frameCount)
+        for i in 0..<Int(frameCount) {
+            let progress = Double(i) / total
+            let freq = freqStart + (freqEnd - freqStart) * progress
+            phase += 2.0 * .pi * freq / sampleRate
+            
+            // Fast 1.5 ms attack to avoid a DC pop, followed by crisp exponential decay.
+            let attack = min(1.0, Double(i) / (0.0015 * sampleRate))
+            let decay = exp(-6.5 * progress)
+            let sample = Float(sin(phase) * attack * decay) * amplitude
+            channel[i] = sample
+        }
+        return buffer
     }
 }
 

@@ -4,11 +4,10 @@
 //
 //  Created for DancePlayer (Apple Multiplatform).
 //  Focused training & playback stage coordinating the header, timeline,
-//  count/waveform visualiser, and Up Next queue.
+//  compact rhythmic counting + beat radar, and Up Next queue.
 //
 
 import SwiftUI
-import Combine
 import SwiftData
 
 public struct PlayerView: View {
@@ -27,25 +26,11 @@ public struct PlayerView: View {
     @State private var loadedWaveformTrackID: UUID? = nil
     
     @State private var showUpNextSheet: Bool = false
-    
-    private enum PlayerStageMode: String, CaseIterable, Identifiable {
-        case count = "Count"
-        case waveform = "Waveform"
-        var id: String { rawValue }
-    }
-    
-    @State private var stageMode: PlayerStageMode = .count
+    @State private var viewportSize: CGSize = .zero
     
     private var isWideTwoColumn: Bool {
         !isCompact && viewportSize.width >= 900
     }
-    
-    @State private var viewportSize: CGSize = .zero
-    @State private var contentHeight: CGFloat = 0
-    @State private var waveformHeight: CGFloat = 64
-    
-    private let waveformBaseHeight: CGFloat = 64
-    private let waveformMaxHeight: CGFloat = 220
     
     private var currentDanceType: DanceType {
         queue.currentEntry?.track?.danceType ?? engine.currentTrackDanceType
@@ -76,21 +61,6 @@ public struct PlayerView: View {
         engine.currentTrackDanceType.accentColor
     }
     
-    private func updateWaveformHeight() {
-        guard stageMode == .waveform,
-              contentHeight > 0,
-              viewportSize.height > 0 else { return }
-        
-        let nonWaveformHeight = contentHeight - waveformHeight
-        let available = viewportSize.height - nonWaveformHeight - 12
-        let target = available >= waveformBaseHeight
-            ? min(waveformMaxHeight, available)
-            : waveformBaseHeight
-        
-        guard abs(target - waveformHeight) > 0.5 else { return }
-        waveformHeight = target
-    }
-    
     public init() {}
     
     public var body: some View {
@@ -114,43 +84,25 @@ public struct PlayerView: View {
         }
         .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
             viewportSize = size
-            updateWaveformHeight()
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            PlayerTransportBar(isCompact: isCompact)
+            PlayerTransportBar(isCompact: isCompact, accent: accent)
         }
-        .background(Color(white: 0.08))
+        .background { FuturisticBackground(accent: accent) }
         .navigationTitle(isCompact ? "" : "Player")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .onReceive(Timer.publish(every: 0.016, on: .main, in: .common).autoconnect()) { _ in
-            if engine.isPlaying {
-                counter.update(
-                    currentTime: engine.currentTime,
-                    track: queue.currentEntry?.track,
-                    settings: settings
-                )
-            }
-        }
         .task(id: queue.currentEntry?.track?.id) {
             counter.reset(for: queue.currentEntry?.track)
             await loadWaveformForCurrentTrack()
         }
         .onAppear {
-            if !isDancerCountAvailable {
-                stageMode = .waveform
-            }
             engine.syncSettings(
                 wdsfTimedMode: settings.wdsfTimedMode,
                 targetPlaytimeSec: settings.targetPlaytimeSec,
                 fadeDurationSec: settings.fadeDurationSec
             )
-        }
-        .onChange(of: isDancerCountAvailable) { _, available in
-            if !available {
-                stageMode = .waveform
-            }
         }
         .onChange(of: settings.wdsfTimedMode) { _, newVal in
             engine.wdsfTimedMode = newVal
@@ -192,7 +144,14 @@ public struct PlayerView: View {
                     accent: accent
                 )
                 
-                stageVisualiserSection
+                PlayerCountSection(
+                    peaks: waveformPeaks,
+                    currentTime: isScrubbing ? scrubTime : engine.currentTime,
+                    isDancerCountAvailable: isDancerCountAvailable,
+                    isCompact: isCompact,
+                    fontScale: fontScale,
+                    accent: accent
+                )
                 
                 if !isWideTwoColumn {
                     PlayerUpNextStrip(fontScale: fontScale) {
@@ -203,10 +162,6 @@ public struct PlayerView: View {
             .padding(.horizontal, isWideTwoColumn ? 0 : (isCompact ? 14 : 24))
             .padding(.top, isWideTwoColumn ? 0 : (isCompact ? 6 : 18))
             .padding(.bottom, isCompact ? 16 : 20)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-                contentHeight = height
-                updateWaveformHeight()
-            }
         }
     }
     
@@ -235,60 +190,7 @@ public struct PlayerView: View {
         }
     }
     
-    private var stageVisualiserSection: some View {
-        VStack(spacing: 10) {
-            Picker("Stage View", selection: $stageMode) {
-                Text("Count").tag(PlayerStageMode.count)
-                Text("Waveform").tag(PlayerStageMode.waveform)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .disabled(!isDancerCountAvailable)
-            
-            if stageMode == .count && isDancerCountAvailable {
-                PlayerCountSection(
-                    isDancerCountAvailable: isDancerCountAvailable,
-                    isCompact: isCompact,
-                    fontScale: fontScale,
-                    accent: accent
-                )
-                .transition(.opacity)
-            } else {
-                waveformSectionView
-                    .transition(.opacity)
-            }
-        }
-    }
-    
-    private var waveformSectionView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Waveform").playerModuleHeader(fontScale: fontScale)
-                Spacer()
-            }
-            
-            ScrollingWaveformView(
-                peaks: waveformPeaks,
-                currentTime: isScrubbing ? scrubTime : engine.currentTime,
-                duration: engine.duration,
-                accentColor: accent,
-                beat1OffsetSec: queue.currentEntry?.track?.beat1Anchor(near: isScrubbing ? scrubTime : engine.currentTime) ?? 0.0,
-                userBeat1Timestamps: queue.currentEntry?.track?.tappedBeat1s ?? [],
-                bpm: queue.currentEntry?.track?.bpm ?? 0.0,
-                beatsPerBar: queue.currentEntry?.track?.danceType.beatsPerBar ?? 4,
-                tokens: counter.tokens,
-                beatLengths: counter.beatLengths,
-                onSeek: { targetTime in
-                    engine.seek(to: targetTime)
-                },
-                height: waveformHeight
-            )
-        }
-        .padding(12)
-        .playerDetailBubble()
-    }
-    
-    // MARK: - Waveform Loading
+    // MARK: - Peak Extraction for Beat Radar
     
     @MainActor
     private func loadWaveformForCurrentTrack() async {
@@ -334,33 +236,6 @@ public struct PlayerView: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - Shared Player Chrome
-
-private struct PlayerDetailBubbleModifier: ViewModifier {
-    let cornerRadius: CGFloat
-    
-    func body(content: Content) -> some View {
-        content
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color(white: 0.125))
-            )
-    }
-}
-
-extension View {
-    func playerDetailBubble(cornerRadius: CGFloat = 14) -> some View {
-        modifier(PlayerDetailBubbleModifier(cornerRadius: cornerRadius))
-    }
-    
-    func playerModuleHeader(fontScale: CGFloat = 1.0) -> some View {
-        self
-            .font(.system(size: 13 * fontScale, weight: .semibold))
-            .foregroundColor(.secondary)
-            .lineLimit(1)
     }
 }
 

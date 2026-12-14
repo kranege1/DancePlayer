@@ -2,13 +2,16 @@
 //  PlayerCountSection.swift
 //  DancePlayer
 //
-//  Rhythmic beat counting panel with audio mode switcher, mixer/calibration
-//  popovers and Tap Beat 1.
+//  Compact rhythmic counting card: accented click mode switch, Beat Pills,
+//  a minimal peak-focused Beat Radar to tap Beat 1 directly, and one overflow
+//  popover for volume, mix and phase nudging.
 //
 
 import SwiftUI
 
 struct PlayerCountSection: View {
+    let peaks: [Float]
+    let currentTime: TimeInterval
     let isDancerCountAvailable: Bool
     let isCompact: Bool
     let fontScale: CGFloat
@@ -19,41 +22,37 @@ struct PlayerCountSection: View {
     @Bindable private var counter = RhythmicCountingService.shared
     @Bindable private var settingsStore = SettingsStore.shared
     
-    @State private var showCountMixer = false
-    @State private var showBeatCalibration = false
+    @State private var showOptionsPopover = false
     
     var body: some View {
         VStack(spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    Text("Count").playerModuleHeader(fontScale: fontScale)
-                    
-                    if !isDancerCountAvailable {
-                        Text("Standard & Latin only")
-                            .font(.system(size: 11 * fontScale))
-                            .foregroundColor(.secondary)
-                    }
-                    
-                    countModeSelector
-                    Spacer(minLength: 8)
-                    countToolButtons
+            HStack(spacing: 10) {
+                Text("Count").playerModuleHeader(fontScale: fontScale)
+                
+                if !isDancerCountAvailable {
+                    Text("Standard & Latin only")
+                        .font(.system(size: 11 * fontScale))
+                        .foregroundColor(.secondary)
                 }
                 
-                VStack(spacing: 10) {
-                    HStack(spacing: 10) {
-                        Text("Count").playerModuleHeader(fontScale: fontScale)
-                        
-                        if !isDancerCountAvailable {
-                            Text("Standard & Latin only")
-                                .font(.system(size: 11 * fontScale))
-                                .foregroundColor(.secondary)
-                        }
-                        
-                        Spacer(minLength: 8)
-                        countModeSelector
-                    }
-                    
-                    countToolButtons
+                Spacer(minLength: 8)
+                
+                countModeSelector
+                
+                Button {
+                    showOptionsPopover.toggle()
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: isCompact ? 34 : 30, height: isCompact ? 32 : 28)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(GlowButtonStyle(tint: accent, isActive: showOptionsPopover))
+                .help("Click volume, music ducking & downbeat alignment")
+                .accessibilityLabel("Count options")
+                .popover(isPresented: $showOptionsPopover) {
+                    countOptionsPopover
+                        .presentationCompactAdaptation(.popover)
                 }
             }
             
@@ -66,7 +65,20 @@ struct PlayerCountSection: View {
                 isLarge: !isCompact
             )
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
+            
+            BeatRadarView(
+                peaks: peaks,
+                currentTime: currentTime,
+                duration: engine.duration,
+                accentColor: accent,
+                beat1OffsetSec: queue.currentEntry?.track?.beat1Anchor(near: currentTime) ?? 0.0,
+                bpm: queue.currentEntry?.track?.bpm ?? 0.0,
+                beatsPerBar: queue.currentEntry?.track?.danceType.beatsPerBar ?? 4,
+                onTapBeat1: { rawTime in
+                    setBeat1(at: rawTime)
+                }
+            )
         }
         .padding(12)
         .playerDetailBubble()
@@ -75,150 +87,36 @@ struct PlayerCountSection: View {
     }
     
     private var countModeSelector: some View {
-        HStack(spacing: 2) {
-            ForEach(AudioCountMode.allCases) { mode in
-                let isSelected = (settingsStore.settings.audioCountMode == mode) && isDancerCountAvailable
-                Button(action: {
-                    guard isDancerCountAvailable else { return }
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
-                        settingsStore.settings.audioCountMode = mode
-                    }
-                }) {
-                    Image(systemName: mode.iconName)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(isSelected ? .white : .white.opacity(0.55))
-                        .frame(width: isCompact ? 36 : 32, height: isCompact ? 28 : 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isSelected ? accent : Color.clear)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!isDancerCountAvailable)
-                .help(isDancerCountAvailable ? mode.displayName : "Standard & Latin only")
-                .accessibilityLabel(mode.displayName)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        .padding(2)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.black.opacity(0.28))
-        )
-    }
-    
-    private func countToolButton(
-        systemName: String,
-        help: String,
-        isActive: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(isActive ? accent : .white.opacity(0.75))
-                .frame(width: isCompact ? 36 : 30, height: isCompact ? 32 : 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(isActive ? accent.opacity(0.18) : Color.white.opacity(0.06))
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(help)
-    }
-    
-    @ViewBuilder
-    private var countToolButtons: some View {
-        let beatCount = queue.currentEntry?.track?.tappedBeat1s.count ?? 0
-        
-        HStack(spacing: 6) {
-            countToolButton(
-                systemName: "slider.horizontal.3",
-                help: "Counting mixer, volume & latency",
-                isActive: showCountMixer
-            ) {
-                showCountMixer.toggle()
-            }
-            .popover(isPresented: $showCountMixer) {
-                countMixerPopover
-                    .presentationCompactAdaptation(.popover)
-            }
-            
-            countToolButton(
-                systemName: "metronome",
-                help: "Shift downbeat phase or undo tapped Beat 1",
-                isActive: showBeatCalibration
-            ) {
-                showBeatCalibration.toggle()
-            }
-            .popover(isPresented: $showBeatCalibration) {
-                beatCalibrationPopover
-                    .presentationCompactAdaptation(.popover)
-            }
-            
-            if isCompact {
-                Spacer(minLength: 8)
-            }
-            
-            Button(action: tapBeat1) {
-                Label(beatCount > 1 ? "Beat 1 (\(beatCount))" : "Tap Beat 1", systemImage: "scope")
+        GlassSegmentedPicker(
+            selection: $settingsStore.settings.audioCountMode,
+            options: Array(AudioCountMode.allCases),
+            tint: accent,
+            isOptionDisabled: { _ in !isDancerCountAvailable }
+        ) { mode, isSelected in
+            HStack(spacing: 4) {
+                Image(systemName: mode.iconName)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 12)
-                    .frame(height: isCompact ? 32 : 26)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(accent)
-                    )
-                    .contentShape(Rectangle())
+                if !isCompact {
+                    Text(mode.displayName)
+                        .font(.system(size: 11 * fontScale, weight: .semibold, design: .rounded))
+                }
             }
-            .buttonStyle(.plain)
-            .help("Tap on beat 1 to snap downbeat and calculate precise tempo from multiple points")
+            .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.6))
+            .accessibilityLabel(mode.displayName)
         }
+        .fixedSize()
+        .opacity(isDancerCountAvailable ? 1 : 0.5)
+        .help(isDancerCountAvailable ? "Click metronome" : "Standard & Latin only")
     }
     
-    private var countMixerPopover: some View {
-        let bal = settingsStore.settings.countVoiceBalance
-        let songPct = Int((1.0 - bal) * 100)
-        let voicePct = Int(bal * 100)
+    private var countOptionsPopover: some View {
+        let beatCount = queue.currentEntry?.track?.tappedBeat1s.count ?? 0
+        let duckPct = Int(settingsStore.settings.countVoiceBalance * 100)
         
         return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("Mixer")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text("Music \(songPct)% • Voice \(voicePct)%")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundColor(.secondary)
-                }
-                
-                HStack(spacing: 8) {
-                    Image(systemName: "music.note")
-                        .font(.caption2)
-                        .foregroundColor(bal <= 0.5 ? accent : .secondary)
-                    
-                    Slider(value: $settingsStore.settings.countVoiceBalance, in: 0.0...1.0, step: 0.02)
-                        .tint(accent)
-                        .onChange(of: settingsStore.settings.countVoiceBalance) { _, newBal in
-                            engine.musicVolumeMultiplier = PlayerSettings.musicMixGain(for: newBal)
-                        }
-                    
-                    Image(systemName: "waveform.and.mic")
-                        .font(.caption2)
-                        .foregroundColor(bal >= 0.5 ? accent : .secondary)
-                }
-            }
-            
-            Divider()
-            
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Master volume")
+                    Text("Click volume")
                         .font(.caption.weight(.semibold))
                         .foregroundColor(.secondary)
                     Spacer()
@@ -235,16 +133,58 @@ struct PlayerCountSection: View {
             
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("Tap latency")
+                    Text("Lower music for click")
                         .font(.caption.weight(.semibold))
                         .foregroundColor(.secondary)
                     Spacer()
-                    Text("\(Int(settingsStore.settings.tapLatencyMs)) ms")
+                    Text("\(duckPct)%")
                         .font(.caption2.monospacedDigit())
-                        .foregroundColor(.white)
+                        .foregroundColor(.secondary)
                 }
-                Slider(value: $settingsStore.settings.tapLatencyMs, in: 0...150, step: 5)
+                Slider(value: $settingsStore.settings.countVoiceBalance, in: 0.0...1.0, step: 0.02)
                     .tint(accent)
+                    .onChange(of: settingsStore.settings.countVoiceBalance) { _, newBal in
+                        engine.musicVolumeMultiplier = PlayerSettings.musicMixGain(for: newBal)
+                    }
+            }
+            
+            Divider()
+            
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Downbeat alignment")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.secondary)
+                
+                HStack(spacing: 8) {
+                    Button(action: shiftPhaseBack) {
+                        Label("−1 Beat", systemImage: "backward.frame")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    
+                    Button(action: shiftPhaseForward) {
+                        Label("+1 Beat", systemImage: "forward.frame")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                
+                if beatCount > 0 {
+                    Button {
+                        queue.currentEntry?.track?.removeLastBeat1()
+                    } label: {
+                        Label("Undo Beat 1 (\(beatCount))", systemImage: "arrow.uturn.backward")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                
+                Text("Tip: Tap any peak in the radar strip to set Beat 1 directly.")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
             }
         }
         .padding(14)
@@ -252,61 +192,16 @@ struct PlayerCountSection: View {
         .preferredColorScheme(.dark)
     }
     
-    private var beatCalibrationPopover: some View {
-        let beatCount = queue.currentEntry?.track?.tappedBeat1s.count ?? 0
-        
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("Downbeat alignment")
-                .font(.caption.weight(.semibold))
-                .foregroundColor(.secondary)
-            
-            HStack(spacing: 8) {
-                Button(action: shiftPhaseBack) {
-                    Label("−1 Beat", systemImage: "backward.frame")
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                
-                Button(action: shiftPhaseForward) {
-                    Label("+1 Beat", systemImage: "forward.frame")
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            }
-            
-            if beatCount > 0 {
-                Divider()
-                
-                Button {
-                    queue.currentEntry?.track?.removeLastBeat1()
-                } label: {
-                    Label("Undo last Beat 1 (\(beatCount))", systemImage: "arrow.uturn.backward")
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-        .padding(14)
-        .frame(width: 230)
-        .preferredColorScheme(.dark)
-    }
-    
     // MARK: - Actions
     
-    private func tapBeat1() {
+    private func setBeat1(at rawTime: TimeInterval) {
         guard let track = queue.currentEntry?.track else { return }
-        
-        let rawTap = engine.currentTime
         let snappedTap: TimeInterval
         if let localURL = AudioCacheManager.shared.localCacheURL(for: track) {
-            snappedTap = TransientSnappingEngine.shared.snapToNearestTransient(in: localURL, tapTime: rawTap)
+            snappedTap = TransientSnappingEngine.shared.snapToNearestTransient(in: localURL, tapTime: rawTime)
         } else {
-            snappedTap = rawTap
+            snappedTap = rawTime
         }
-        
         track.addTappedBeat1(snappedTap)
     }
     
@@ -326,5 +221,125 @@ struct PlayerCountSection: View {
             beatShift: -1,
             bpm: track.bpm
         )
+    }
+}
+
+// MARK: - Peak-Focused Beat Radar
+
+/// Compact ±2s strip highlighting sound transients and the Beat 1 grid.
+/// Tapping any peak sets Beat 1 at that moment immediately.
+private struct BeatRadarView: View {
+    let peaks: [Float]
+    let currentTime: TimeInterval
+    let duration: TimeInterval
+    let accentColor: Color
+    let beat1OffsetSec: TimeInterval
+    let bpm: Double
+    let beatsPerBar: Int
+    let onTapBeat1: (TimeInterval) -> Void
+    
+    private let windowSeconds: Double = 4.0
+    private let samplesPerSecond: Double = 25.0
+    
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let height = geometry.size.height
+            let midX = width / 2.0
+            let pointsPerSec = width / CGFloat(windowSeconds)
+            let safeTime = max(0.0, currentTime)
+            let startTime = safeTime - windowSeconds / 2.0
+            let endTime = safeTime + windowSeconds / 2.0
+            
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.black.opacity(0.28))
+                
+                Canvas { context, size in
+                    let midY = size.height / 2.0
+                    
+                    // 1. Beat grid lines (Beat 1 emphasized)
+                    if bpm > 20.0 && duration > 0.0 {
+                        let beatSec = 60.0 / bpm
+                        let startBeatNum = Int(floor((startTime - beat1OffsetSec) / beatSec)) - 1
+                        let endBeatNum = Int(ceil((endTime - beat1OffsetSec) / beatSec)) + 1
+                        
+                        for n in startBeatNum...endBeatNum {
+                            let t = beat1OffsetSec + Double(n) * beatSec
+                            guard t >= 0.0 && t <= duration else { continue }
+                            let x = midX + CGFloat(t - safeTime) * pointsPerSec
+                            guard x >= 0 && x <= size.width else { continue }
+                            
+                            let beatIndex = ((n % beatsPerBar) + beatsPerBar) % beatsPerBar
+                            let isBeat1 = (beatIndex == 0)
+                            
+                            var path = Path()
+                            path.move(to: CGPoint(x: x, y: isBeat1 ? 2 : 10))
+                            path.addLine(to: CGPoint(x: x, y: isBeat1 ? size.height - 2 : size.height - 10))
+                            context.stroke(
+                                path,
+                                with: .color(isBeat1 ? accentColor.opacity(0.9) : Color.white.opacity(0.14)),
+                                lineWidth: isBeat1 ? 1.75 : 1.0
+                            )
+                        }
+                    }
+                    
+                    // 2. Peak-focused transients (quiet floor suppressed so hits pop)
+                    if !peaks.isEmpty {
+                        let startIdx = max(0, Int(floor(startTime * samplesPerSecond)))
+                        let endIdx = min(peaks.count - 1, Int(ceil(endTime * samplesPerSecond)))
+                        if startIdx <= endIdx {
+                            for idx in startIdx...endIdx {
+                                let raw = max(0.0, Double(peaks[idx]))
+                                let focused = pow(raw, 2.3)
+                                guard focused > 0.06 else { continue }
+                                
+                                let t = Double(idx) / samplesPerSecond
+                                let x = midX + CGFloat(t - safeTime) * pointsPerSec
+                                guard x >= 2 && x <= size.width - 2 else { continue }
+                                
+                                let barH = max(4.0, CGFloat(focused) * (size.height - 10))
+                                let rect = CGRect(
+                                    x: x - 1.0,
+                                    y: midY - barH / 2.0,
+                                    width: 2.0,
+                                    height: barH
+                                )
+                                let isStrong = focused > 0.45
+                                context.fill(
+                                    Path(roundedRect: rect, cornerRadius: 1.0),
+                                    with: .color(isStrong ? accentColor.opacity(0.9) : Color.white.opacity(0.45))
+                                )
+                            }
+                        }
+                    }
+                    
+                    // 3. Center playhead
+                    var head = Path()
+                    head.move(to: CGPoint(x: midX, y: 0))
+                    head.addLine(to: CGPoint(x: midX, y: size.height))
+                    context.stroke(head, with: .color(Color.white.opacity(0.55)), lineWidth: 1.25)
+                }
+                
+                if peaks.isEmpty {
+                    Text("No peaks loaded")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                SpatialTapGesture()
+                    .onEnded { value in
+                        guard duration > 0 else { return }
+                        let deltaX = value.location.x - midX
+                        let rawTime = min(duration, max(0.0, safeTime + Double(deltaX / pointsPerSec)))
+                        onTapBeat1(rawTime)
+                    }
+            )
+        }
+        .frame(height: 52)
+        .help("Tap any peak to set Beat 1 immediately")
+        .accessibilityLabel("Beat radar — tap a peak to set Beat 1")
     }
 }

@@ -71,7 +71,7 @@ public struct SettingsView: View {
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
         }
-        .background(Color(white: 0.08).ignoresSafeArea())
+        .background { FuturisticBackground() }
         .sheet(isPresented: $showMPMAuditSheet) {
             MPMTempoAuditSheet(tracks: allTracks)
         }
@@ -416,7 +416,7 @@ public struct SettingsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 
-                Text("Mixer balance, volume and tap latency can be adjusted directly in the Player's Count panel.")
+                Text("Click volume, music ducking and downbeat alignment are available directly in the Player's Count menu.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -454,10 +454,7 @@ public struct SettingsView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color(white: 0.125))
-            )
+            .playerDetailBubble()
         }
     }
     

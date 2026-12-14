@@ -34,13 +34,17 @@ public enum PlaySequence: String, Codable, CaseIterable, Identifiable, Sendable 
 
 public enum AudioCountMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case muted = "muted"
-    case voice = "voice"
     case metronome = "metronome"
     
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         let raw = try? container.decode(String.self)
-        self = AudioCountMode(rawValue: raw ?? "") ?? .muted
+        if raw == "voice" {
+            // Migrate removed voice mode to the accented click metronome.
+            self = .metronome
+        } else {
+            self = AudioCountMode(rawValue: raw ?? "") ?? .muted
+        }
     }
     
     public var id: String { rawValue }
@@ -48,15 +52,13 @@ public enum AudioCountMode: String, Codable, CaseIterable, Identifiable, Sendabl
     public var displayName: String {
         switch self {
         case .muted: return "Muted"
-        case .voice: return "Voice (Spoken)"
-        case .metronome: return "Metronome"
+        case .metronome: return "Click"
         }
     }
     
     public var iconName: String {
         switch self {
         case .muted: return "speaker.slash.fill"
-        case .voice: return "waveform.and.mic"
         case .metronome: return "metronome"
         }
     }

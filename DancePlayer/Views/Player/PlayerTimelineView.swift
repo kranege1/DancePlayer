@@ -50,8 +50,9 @@ struct PlayerTimelineView: View {
                     }
                     
                     Capsule()
-                        .fill(accent)
+                        .fill(LinearGradient(colors: [accent.opacity(0.65), accent], startPoint: .leading, endPoint: .trailing))
                         .frame(width: width * progress, height: 8)
+                        .shadow(color: accent.opacity(0.7), radius: 6)
                     
                     if engine.wdsfTimedMode && engine.duration > 0 {
                         RoundedRectangle(cornerRadius: 2.5)
@@ -74,7 +75,7 @@ struct PlayerTimelineView: View {
                             .overlay(
                                 Circle().stroke(accent, lineWidth: 2)
                             )
-                            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                            .shadow(color: accent.opacity(0.9), radius: 7)
                             .offset(x: playheadX(forWidth: width, totalDuration: totalDuration) - 7)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
