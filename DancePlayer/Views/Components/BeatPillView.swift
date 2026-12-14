@@ -89,23 +89,21 @@ public struct BeatPillView: View {
                 .padding(.horizontal, isLarge ? 8 : 4)
                 .padding(.vertical, isLarge ? 6 : 4)
                 .frame(minWidth: isLarge ? 62 : 42, minHeight: isLarge ? 58 : 42)
-                .background(
-                    ZStack {
-                        if isActive {
-                            RoundedRectangle(cornerRadius: isLarge ? 14 : 9)
-                                .fill(accentColor)
-                                .shadow(color: accentColor.opacity(0.65), radius: isLarge ? 10 : 5)
-                        } else {
-                            RoundedRectangle(cornerRadius: isLarge ? 14 : 9)
-                                .fill(isFocus ? accentColor.opacity(0.12) : Color(white: 0.15).opacity(0.35))
-                            
-                            if isFocus {
-                                RoundedRectangle(cornerRadius: isLarge ? 14 : 9)
-                                    .stroke(accentColor.opacity(0.55), lineWidth: 1.5)
-                            }
-                        }
+                .background {
+                    let radius: CGFloat = isLarge ? 14 : 9
+                    if isActive {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(accentColor)
+                            .shadow(color: accentColor.opacity(0.65), radius: isLarge ? 10 : 5)
+                    } else {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(isFocus ? accentColor.opacity(0.14) : Color.white.opacity(0.06))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                                    .stroke(isFocus ? accentColor.opacity(0.55) : Color.white.opacity(0.08), lineWidth: isFocus ? 1.5 : 0.75)
+                            )
                     }
-                )
+                }
                 .scaleEffect(isActive ? (isLarge ? 1.06 : 1.04) : (isFocus ? 1.02 : 1.0))
                 .animation(.easeOut(duration: 0.08), value: activeIndex)
             }

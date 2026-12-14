@@ -168,6 +168,119 @@ public final class Track {
         }
     }
     
+    /// Registers a Beat 1 click at `timestamp`.
+    /// - 1st click: sets the Beat 1 anchor immediately.
+    /// - 2nd click: computes the exact bar/phrase duration directly from `t2 - t1`.
+    /// - 3rd+ click (anywhere in the song): refines the bar duration and phase
+    ///   across all clicks via OLS without discarding earlier points.
+    public func registerBeat1Click(at timestamp: Double) {
+        let beatsPerBar = max(1, danceType.beatsPerBar)
+        let phraseBeats = danceType.countingPhraseBeats
+        let isSixBeatPhrase = (phraseBeats == 6)
+        let currentBeatSec = bpm > 20 ? (60.0 / bpm) : 0.5
+        let currentPhraseSec = currentBeatSec * Double(phraseBeats)
+        
+        // Ignore accidental double-clicks within 0.35s
+        var points = tappedBeat1s
+        if let nearIdx = points.firstIndex(where: { abs($0 - timestamp) < 0.35 }) {
+            points[nearIdx] = timestamp
+            points.sort()
+            self.tappedBeat1s = points
+            setNormalizedBeat1Offset(from: timestamp, phraseInterval: currentPhraseSec)
+            persistTempoAndBeat1s()
+            return
+        }
+        
+        points.append(timestamp)
+        points.sort()
+        self.tappedBeat1s = points
+        
+        if points.count == 1 {
+            setNormalizedBeat1Offset(from: points[0], phraseInterval: currentPhraseSec)
+        } else if points.count == 2 {
+            // 2nd click: measure the direct interval between the two taps
+            let delta = points[1] - points[0]
+            let newBPM = estimateBPMFromTwoBeat1Clicks(delta: delta, beatsPerBar: beatsPerBar, isSixBeatPhrase: isSixBeatPhrase)
+            self.bpm = newBPM
+            let newPhraseSec = (60.0 / max(20.0, newBPM)) * Double(phraseBeats)
+            setNormalizedBeat1Offset(from: points[0], phraseInterval: newPhraseSec)
+        } else {
+            // 3rd+ click: refine BPM and phase across all clicks using OLS
+            let estPhraseSec = (60.0 / max(20.0, self.bpm)) * Double(phraseBeats)
+            if let fit = BarGridSolver.shared.solveLinearGrid(anchors: points, estimatedBarInterval: estPhraseSec) {
+                let candidateBPM = (60.0 * Double(phraseBeats)) / fit.barInterval
+                if candidateBPM > 30.0 && candidateBPM < 300.0 {
+                    self.bpm = candidateBPM
+                }
+                let finalPhraseSec = (60.0 / max(20.0, self.bpm)) * Double(phraseBeats)
+                setNormalizedBeat1Offset(from: fit.t0, phraseInterval: finalPhraseSec)
+            }
+        }
+        persistTempoAndBeat1s()
+    }
+    
+    /// Converts the interval `delta` between 2 user Beat-1 clicks into BPM,
+    /// supporting single-bar, multi-bar, and (for Jive/Quickstep) 6-beat figures.
+    private func estimateBPMFromTwoBeat1Clicks(delta: Double, beatsPerBar: Int, isSixBeatPhrase: Bool) -> Double {
+        let regRange = danceType.regulationMPMRange
+        let targetMidMPM = Double(regRange.lowerBound + regRange.upperBound) / 2.0
+        
+        var bestBPM = bpm > 20 ? bpm : (targetMidMPM * Double(beatsPerBar))
+        var bestDist = Double.infinity
+        
+        // Test plausible multiples: 1..8 bars, or 1..4 6-beat phrases
+        let beatCountsToTry: [Int] = isSixBeatPhrase
+            ? [4, 6, 8, 12, 16, 18, 24]
+            : (1...8).map { $0 * beatsPerBar }
+        
+        for beatCount in beatCountsToTry {
+            let candidateBPM = (60.0 * Double(beatCount)) / delta
+            let candidateMPM = candidateBPM / Double(beatsPerBar)
+            let dist = abs(candidateMPM - targetMidMPM)
+            if candidateMPM >= 15.0 && candidateMPM <= 90.0 && dist < bestDist {
+                bestDist = dist
+                bestBPM = candidateBPM
+            }
+        }
+        return bestBPM
+    }
+    
+    /// Sets a single Beat 1 phase anchor normalized near the start of the song
+    /// so the bar/phrase grid stays positive and never resets mid-song.
+    public func setBeat1Phase(at timestamp: Double) {
+        let beatSec = bpm > 0 ? (60.0 / bpm) : 0.5
+        let phraseBeats = danceType.countingPhraseBeats
+        let phraseInterval = beatSec * Double(phraseBeats)
+        setNormalizedBeat1Offset(from: timestamp, phraseInterval: phraseInterval)
+        self.tappedBeat1s = [timestamp]
+        persistTempoAndBeat1s()
+    }
+    
+    private func setNormalizedBeat1Offset(from timestamp: Double, phraseInterval: Double) {
+        guard phraseInterval > 0.1 else {
+            self.beat1OffsetSec = max(0.0, timestamp)
+            return
+        }
+        let wrapped = timestamp.truncatingRemainder(dividingBy: phraseInterval)
+        self.beat1OffsetSec = wrapped >= 0 ? wrapped : (wrapped + phraseInterval)
+    }
+    
+    /// Shifts the current Beat 1 phase by `beatShift` beats, keeping both
+    /// `beat1OffsetSec` and any saved `tappedBeat1s` aligned.
+    public func shiftBeat1Phase(by beatShift: Int) {
+        let shifted = DownbeatDetectionService.shared.shiftPhase(
+            currentBeat1: beat1OffsetSec,
+            beatShift: beatShift,
+            bpm: bpm
+        )
+        let delta = shifted - beat1OffsetSec
+        self.beat1OffsetSec = shifted
+        if !tappedBeat1s.isEmpty {
+            self.tappedBeat1s = tappedBeat1s.map { max(0.0, $0 + delta) }
+        }
+        persistTempoAndBeat1s()
+    }
+    
     /// Adds a manually tapped Beat 1 timestamp, recalculates exact barInterval and MPM if >= 2 points, and writes to tags
     public func addTappedBeat1(_ timestamp: Double) {
         var points = self.tappedBeat1s
@@ -220,13 +333,10 @@ public final class Track {
         }
     }
     
-    /// Returns the grid phase anchor for a given playback time:
-    /// the latest user-tapped Beat 1 at or before `time` (or the first tap / auto offset otherwise).
-    /// This makes the bar grid pass exactly through every user-defined Beat 1.
+    /// Returns the continuous Beat 1 phase anchor for the entire track grid so
+    /// the bar/phrase count never jumps mid-song.
     public func beat1Anchor(near time: Double) -> Double {
-        let points = tappedBeat1s.sorted()
-        guard let first = points.first else { return beat1OffsetSec }
-        return points.last(where: { $0 <= time }) ?? first
+        return beat1OffsetSec
     }
     
     /// Updates track tempo (in MPM), converts to BPM, and persists changes to audio file tags (TXXX:MPM and TBPM)
@@ -240,8 +350,11 @@ public final class Track {
         let currentMPM = self.mpm
         let currentBPM = self.bpm
         let currentBeat1s = self.tappedBeat1s
+        // Avoid rewriting audio files on disk while AVAudioPlayerNode is actively
+        // streaming, which can cause an audible crackle/glitch.
+        guard !AudioEngineService.shared.isPlaying else { return }
         
-        Task.detached(priority: .userInitiated) { [bookmark = self.bookmarkData, relPath = self.localCacheRelativePath] in
+        Task.detached(priority: .utility) { [bookmark = self.bookmarkData, relPath = self.localCacheRelativePath] in
             // 1. Resolve security-scoped bookmark if present
             if let bookmark = bookmark {
                 if let resolved = FileAccessService.shared.resolveBookmark(from: bookmark) {

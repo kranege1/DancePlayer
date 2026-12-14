@@ -115,7 +115,7 @@ public struct DanceBucketsView: View {
     
     public var body: some View {
         bucketList
-            .background(Color(white: 0.08).ignoresSafeArea())
+            .background { FuturisticBackground(accent: audioService.currentTrackDanceType.accentColor) }
         .navigationTitle("Dance Buckets")
         .searchable(text: $searchText, prompt: "Search within dance buckets...")
         .toolbar {
@@ -374,11 +374,11 @@ public struct DanceBucketsView: View {
             }
         }
         #if os(macOS)
-        .listStyle(.inset(alternatesRowBackgrounds: true))
+        .listStyle(.inset)
+        .scrollContentBackground(.hidden)
         #else
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color(white: 0.08))
         #endif
         .refreshable {
             try? modelContext.save()

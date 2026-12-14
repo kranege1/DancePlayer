@@ -180,12 +180,13 @@ public struct LibraryView: View {
                     }
                 }
                 #if os(macOS)
-                .listStyle(.inset(alternatesRowBackgrounds: true))
+                .listStyle(.inset)
+                .scrollContentBackground(.hidden)
                 #else
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .background(Color(white: 0.08))
                 #endif
+                .background { FuturisticBackground() }
             }
             
             // Sticky In-Library Mini Player Bar when previewing a track
@@ -496,7 +497,7 @@ public struct LibraryView: View {
             .padding(.top, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(white: 0.08))
+        .background { FuturisticBackground() }
     }
     
     // MARK: - Import Handling

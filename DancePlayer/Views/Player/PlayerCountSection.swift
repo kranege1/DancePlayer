@@ -23,11 +23,18 @@ struct PlayerCountSection: View {
     @Bindable private var settingsStore = SettingsStore.shared
     
     @State private var showOptionsPopover = false
+    @State private var isAutoDetecting = false
     
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
                 Text("Count").playerModuleHeader(fontScale: fontScale)
+                
+                if let track = queue.currentEntry?.track, track.mpm > 0 {
+                    Text(String(format: "%.1f MPM", track.mpm))
+                        .font(.system(size: 11 * fontScale, design: .rounded).monospacedDigit())
+                        .foregroundColor(.secondary)
+                }
                 
                 if !isDancerCountAvailable {
                     Text("Standard & Latin only")
@@ -74,7 +81,7 @@ struct PlayerCountSection: View {
                 accentColor: accent,
                 beat1OffsetSec: queue.currentEntry?.track?.beat1Anchor(near: currentTime) ?? 0.0,
                 bpm: queue.currentEntry?.track?.bpm ?? 0.0,
-                beatsPerBar: queue.currentEntry?.track?.danceType.beatsPerBar ?? 4,
+                beatsPerBar: (queue.currentEntry?.track?.danceType ?? .other).countingPhraseBeats,
                 onTapBeat1: { rawTime in
                     setBeat1(at: rawTime)
                 }
@@ -172,17 +179,39 @@ struct PlayerCountSection: View {
                 }
                 
                 if beatCount > 0 {
-                    Button {
-                        queue.currentEntry?.track?.removeLastBeat1()
-                    } label: {
-                        Label("Undo Beat 1 (\(beatCount))", systemImage: "arrow.uturn.backward")
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        Button {
+                            queue.currentEntry?.track?.removeLastBeat1()
+                        } label: {
+                            Label("Undo (\(beatCount))", systemImage: "arrow.uturn.backward")
+                                .font(.caption.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        
+                        if beatCount > 1 {
+                            Button(role: .destructive) {
+                                queue.currentEntry?.track?.tappedBeat1s.removeAll()
+                            } label: {
+                                Label("Clear", systemImage: "trash")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
-                    .buttonStyle(.bordered)
                 }
                 
-                Text("Tip: Tap any peak in the radar strip to set Beat 1 directly.")
+                Button {
+                    autoDetectBeat1()
+                } label: {
+                    Label(isAutoDetecting ? "Analyzing…" : "Auto-Detect Beat 1", systemImage: "wand.and.stars")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(isAutoDetecting || queue.currentEntry?.track == nil)
+                
+                Text("Tip: Click anywhere on the radar strip to set Beat 1 at the center line.")
                     .font(.caption2)
                     .foregroundColor(.secondary)
             }
@@ -196,31 +225,42 @@ struct PlayerCountSection: View {
     
     private func setBeat1(at rawTime: TimeInterval) {
         guard let track = queue.currentEntry?.track else { return }
-        let snappedTap: TimeInterval
-        if let localURL = AudioCacheManager.shared.localCacheURL(for: track) {
-            snappedTap = TransientSnappingEngine.shared.snapToNearestTransient(in: localURL, tapTime: rawTime)
-        } else {
-            snappedTap = rawTime
-        }
-        track.addTappedBeat1(snappedTap)
+        track.registerBeat1Click(at: rawTime)
     }
     
     private func shiftPhaseForward() {
-        guard let track = queue.currentEntry?.track else { return }
-        track.beat1OffsetSec = DownbeatDetectionService.shared.shiftPhase(
-            currentBeat1: track.beat1OffsetSec,
-            beatShift: 1,
-            bpm: track.bpm
-        )
+        queue.currentEntry?.track?.shiftBeat1Phase(by: 1)
     }
     
     private func shiftPhaseBack() {
-        guard let track = queue.currentEntry?.track else { return }
-        track.beat1OffsetSec = DownbeatDetectionService.shared.shiftPhase(
-            currentBeat1: track.beat1OffsetSec,
-            beatShift: -1,
-            bpm: track.bpm
-        )
+        queue.currentEntry?.track?.shiftBeat1Phase(by: -1)
+    }
+    
+    private func autoDetectBeat1() {
+        guard let track = queue.currentEntry?.track, track.bpm > 20.0 else { return }
+        var audioURL: URL? = AudioCacheManager.shared.localCacheURL(for: track)
+        if audioURL == nil, let bookmark = track.bookmarkData {
+            audioURL = FileAccessService.shared.resolveBookmark(from: bookmark)?.url
+        }
+        guard let url = audioURL else { return }
+        
+        isAutoDetecting = true
+        let danceType = track.danceType
+        let nominalBPM = track.bpm
+        Task.detached(priority: .userInitiated) {
+            let estimate = DownbeatDetectionService.shared.detectBeatGrid(
+                in: url,
+                danceType: danceType,
+                nominalBPM: nominalBPM
+            )
+            await MainActor.run {
+                isAutoDetecting = false
+                if let estimate {
+                    track.bpm = estimate.refinedBPM
+                    track.setBeat1Phase(at: estimate.beat1OffsetSec)
+                }
+            }
+        }
     }
 }
 
@@ -241,10 +281,19 @@ private struct BeatRadarView: View {
     private let windowSeconds: Double = 4.0
     private let samplesPerSecond: Double = 25.0
     
+    /// Fixed per-track reference scale (95th percentile of peaks) so peak heights
+    /// never jump or breathe while scrolling across the screen.
+    private var fixedPeakScale: Double {
+        guard !peaks.isEmpty else { return 1.0 }
+        let sorted = peaks.sorted()
+        let p95 = Double(sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))])
+        return max(0.20, p95)
+    }
+    
     var body: some View {
+        let scale = fixedPeakScale
         GeometryReader { geometry in
             let width = geometry.size.width
-            let height = geometry.size.height
             let midX = width / 2.0
             let pointsPerSec = width / CGFloat(windowSeconds)
             let safeTime = max(0.0, currentTime)
@@ -257,68 +306,90 @@ private struct BeatRadarView: View {
                 
                 Canvas { context, size in
                     let midY = size.height / 2.0
+                    let beat1LineColor = Color(red: 1.0, green: 0.36, blue: 0.36)
                     
-                    // 1. Beat grid lines (Beat 1 emphasized)
+                    // 1. Colored beat regions across the grid (1 = green, 2 = yellow, 3 = cyan, ...)
+                    // plus Beat 1 lines so every beat & measure is clearly visible.
                     if bpm > 20.0 && duration > 0.0 {
                         let beatSec = 60.0 / bpm
                         let startBeatNum = Int(floor((startTime - beat1OffsetSec) / beatSec)) - 1
                         let endBeatNum = Int(ceil((endTime - beat1OffsetSec) / beatSec)) + 1
                         
                         for n in startBeatNum...endBeatNum {
-                            let t = beat1OffsetSec + Double(n) * beatSec
-                            guard t >= 0.0 && t <= duration else { continue }
-                            let x = midX + CGFloat(t - safeTime) * pointsPerSec
-                            guard x >= 0 && x <= size.width else { continue }
+                            let beatStart = beat1OffsetSec + Double(n) * beatSec
+                            let beatEnd = beatStart + beatSec
+                            guard beatEnd >= 0.0 && beatStart <= duration else { continue }
                             
                             let beatIndex = ((n % beatsPerBar) + beatsPerBar) % beatsPerBar
-                            let isBeat1 = (beatIndex == 0)
+                            let beatNumber = beatIndex + 1
+                            let color = colorForBeatNumber(beatNumber)
                             
-                            var path = Path()
-                            path.move(to: CGPoint(x: x, y: isBeat1 ? 2 : 10))
-                            path.addLine(to: CGPoint(x: x, y: isBeat1 ? size.height - 2 : size.height - 10))
-                            context.stroke(
-                                path,
-                                with: .color(isBeat1 ? accentColor.opacity(0.9) : Color.white.opacity(0.14)),
-                                lineWidth: isBeat1 ? 1.75 : 1.0
+                            let x1 = max(0.0, midX + CGFloat(beatStart - safeTime) * pointsPerSec)
+                            let x2 = min(size.width, midX + CGFloat(beatEnd - safeTime) * pointsPerSec)
+                            if x2 > x1 {
+                                let rect = CGRect(x: x1, y: 0, width: x2 - x1, height: size.height)
+                                context.fill(
+                                    Path(rect),
+                                    with: .color(color.opacity(beatIndex == 0 ? 0.22 : 0.11))
+                                )
+                            }
+                            
+                            let lineX = midX + CGFloat(beatStart - safeTime) * pointsPerSec
+                            guard lineX >= 0 && lineX <= size.width else { continue }
+                            
+                            if beatIndex == 0 {
+                                var path = Path()
+                                path.move(to: CGPoint(x: lineX, y: 2))
+                                path.addLine(to: CGPoint(x: lineX, y: size.height - 2))
+                                context.stroke(path, with: .color(beat1LineColor), lineWidth: 1.75)
+                            }
+                            
+                            let numText = Text("\(beatNumber)")
+                                .font(.system(size: 9, weight: beatIndex == 0 ? .bold : .medium, design: .rounded))
+                                .foregroundColor(.white.opacity(beatIndex == 0 ? 0.90 : 0.45))
+                            context.draw(
+                                numText,
+                                at: CGPoint(x: lineX + 7, y: 7),
+                                anchor: .center
                             )
                         }
                     }
                     
-                    // 2. Peak-focused transients (quiet floor suppressed so hits pop)
+                    // 2. Uniform, stable waveform peaks (never change height while scrolling)
                     if !peaks.isEmpty {
                         let startIdx = max(0, Int(floor(startTime * samplesPerSecond)))
                         let endIdx = min(peaks.count - 1, Int(ceil(endTime * samplesPerSecond)))
                         if startIdx <= endIdx {
                             for idx in startIdx...endIdx {
                                 let raw = max(0.0, Double(peaks[idx]))
-                                let focused = pow(raw, 2.3)
-                                guard focused > 0.06 else { continue }
+                                let norm = min(1.0, raw / scale)
+                                let shaped = pow(norm, 1.3)
+                                guard shaped > 0.08 else { continue }
                                 
                                 let t = Double(idx) / samplesPerSecond
                                 let x = midX + CGFloat(t - safeTime) * pointsPerSec
                                 guard x >= 2 && x <= size.width - 2 else { continue }
                                 
-                                let barH = max(4.0, CGFloat(focused) * (size.height - 10))
+                                let barH = max(4.0, CGFloat(shaped) * (size.height - 8))
                                 let rect = CGRect(
-                                    x: x - 1.0,
+                                    x: x - 1.25,
                                     y: midY - barH / 2.0,
-                                    width: 2.0,
+                                    width: 2.5,
                                     height: barH
                                 )
-                                let isStrong = focused > 0.45
                                 context.fill(
-                                    Path(roundedRect: rect, cornerRadius: 1.0),
-                                    with: .color(isStrong ? accentColor.opacity(0.9) : Color.white.opacity(0.45))
+                                    Path(roundedRect: rect, cornerRadius: 1.25),
+                                    with: .color(Color.white.opacity(0.45))
                                 )
                             }
                         }
                     }
                     
-                    // 3. Center playhead
+                    // 3. Center zero-line (current playback position)
                     var head = Path()
                     head.move(to: CGPoint(x: midX, y: 0))
                     head.addLine(to: CGPoint(x: midX, y: size.height))
-                    context.stroke(head, with: .color(Color.white.opacity(0.55)), lineWidth: 1.25)
+                    context.stroke(head, with: .color(Color.white.opacity(0.65)), lineWidth: 1.5)
                 }
                 
                 if peaks.isEmpty {
@@ -329,17 +400,36 @@ private struct BeatRadarView: View {
             }
             .contentShape(Rectangle())
             .gesture(
-                SpatialTapGesture()
-                    .onEnded { value in
+                DragGesture(minimumDistance: 0)
+                    .onEnded { _ in
                         guard duration > 0 else { return }
-                        let deltaX = value.location.x - midX
-                        let rawTime = min(duration, max(0.0, safeTime + Double(deltaX / pointsPerSec)))
-                        onTapBeat1(rawTime)
+                        // Always anchor Beat 1 to the center zero-line regardless of click x.
+                        onTapBeat1(safeTime)
                     }
             )
+            .overlay(alignment: .bottomTrailing) {
+                Text("Click → Beat 1 at center")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundColor(.white.opacity(0.45))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(height: 52)
-        .help("Tap any peak to set Beat 1 immediately")
-        .accessibilityLabel("Beat radar — tap a peak to set Beat 1")
+        .help("Click anywhere on the strip to set Beat 1 at the center line")
+        .accessibilityLabel("Beat radar — click to set Beat 1 at the center line")
+    }
+    
+    private func colorForBeatNumber(_ beat: Int) -> Color {
+        switch beat {
+        case 1: return Color(red: 0.18, green: 0.80, blue: 0.42) // Green
+        case 2: return Color(red: 0.98, green: 0.80, blue: 0.18) // Yellow
+        case 3: return Color(red: 0.15, green: 0.78, blue: 0.95) // Cyan
+        case 4: return Color(red: 0.68, green: 0.42, blue: 0.98) // Violet
+        case 5: return Color(red: 0.98, green: 0.52, blue: 0.18) // Orange
+        case 6: return Color(red: 0.95, green: 0.30, blue: 0.65) // Magenta
+        default: return Color.white.opacity(0.35)
+        }
     }
 }

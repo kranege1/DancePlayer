@@ -106,6 +106,16 @@ public nonisolated enum DanceType: String, Codable, CaseIterable, Identifiable, 
         }
     }
     
+    /// Number of musical beats covered by one full counting phrase (e.g. two 2/4
+    /// bars = 4 beats for Paso Doble & Samba, 6 beats for Jive & Quickstep).
+    public var countingPhraseBeats: Int {
+        switch self {
+        case .waltz, .vienneseWaltz: return 3
+        case .jive, .quickstep: return 6
+        default: return 4
+        }
+    }
+    
     /// Standard WDSF Competition Measures Per Minute (MPM) range
     public var regulationMPMRange: ClosedRange<Int> {
         switch self {

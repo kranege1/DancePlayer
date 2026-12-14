@@ -104,9 +104,12 @@ public final class RhythmicCountingService: @unchecked Sendable {
         let currentBeat1 = (grid.activeBeatIndex == 0)
         self.isBeat1 = currentBeat1
         
-        // Trigger audio/haptic feedback only when the pedagogical token actually changes (or new measure starts on downbeat)
-        // Multi-beat tokens like 'Slow' (spanning beats 0 and 1) must only trigger ONCE at onset, not retrigger on beat 1.
-        let uniqueTokenKey = "\(grid.activeBarIndex)_\(tokenIndex)"
+        // Trigger audio/haptic feedback only when the pedagogical token actually changes.
+        // Keying by absolute beat count + tokenIndex guarantees 6-beat phrases (Jive/Quickstep)
+        // never skip or repeat at 4/4 bar boundaries.
+        let beatDuration = barInterval / Double(max(1, beatsPerBar))
+        let absBeatIndex = Int(floor((effectiveTime - t0) / max(0.05, beatDuration)))
+        let uniqueTokenKey = "\(absBeatIndex)_\(tokenIndex)"
         if uniqueTokenKey != lastTriggeredTokenUniqueKey {
             lastTriggeredTokenUniqueKey = uniqueTokenKey
             let isDownbeatToken = currentBeat1 && (tokenIndex == 0 || activeToken == "1" || activeToken == "S")
@@ -121,7 +124,7 @@ public final class RhythmicCountingService: @unchecked Sendable {
             // Sync music volume multiplier on AudioEngineService
             AudioEngineService.shared.musicVolumeMultiplier = musicFactor
             
-            let effectiveVoiceVolume = settings.audioCountVolume * Double(voiceFactor)
+            let effectiveVoiceVolume = min(1.0, settings.audioCountVolume * (0.65 + 0.65 * Double(voiceFactor)))
             let beatLen = (tokenIndex >= 0 && tokenIndex < self.beatLengths.count) ? self.beatLengths[tokenIndex] : 1.0
             let clickLevel: AudioEngineService.ClickLevel
             if isDownbeatToken {

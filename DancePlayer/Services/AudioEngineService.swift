@@ -104,10 +104,10 @@ public final class AudioEngineService: @unchecked Sendable {
         var builtClickPlayer: AVAudioPlayerNode!
         let clickFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
         let generatedClicks: [ClickLevel: AVAudioPCMBuffer] = [
-            .downbeat: Self.makeClickBuffer(format: clickFormat, freqStart: 1480, freqEnd: 920, durationMs: 32, amplitude: 0.95),
-            .focus: Self.makeClickBuffer(format: clickFormat, freqStart: 1050, freqEnd: 780, durationMs: 24, amplitude: 0.62),
-            .beat: Self.makeClickBuffer(format: clickFormat, freqStart: 760, freqEnd: 620, durationMs: 20, amplitude: 0.40),
-            .subdivision: Self.makeClickBuffer(format: clickFormat, freqStart: 600, freqEnd: 520, durationMs: 14, amplitude: 0.22)
+            .downbeat: Self.makeClickBuffer(format: clickFormat, freqStart: 1560, freqEnd: 980, durationMs: 38, amplitude: 1.0),
+            .focus: Self.makeClickBuffer(format: clickFormat, freqStart: 1120, freqEnd: 820, durationMs: 28, amplitude: 0.78),
+            .beat: Self.makeClickBuffer(format: clickFormat, freqStart: 820, freqEnd: 660, durationMs: 24, amplitude: 0.58),
+            .subdivision: Self.makeClickBuffer(format: clickFormat, freqStart: 640, freqEnd: 540, durationMs: 16, amplitude: 0.38)
         ].compactMapValues { $0 }
         
         // `sync` on a global queue may run inline on the caller's thread, so the
@@ -149,6 +149,12 @@ public final class AudioEngineService: @unchecked Sendable {
                 try builtEngine.connectNode(builtClickPlayer, to: builtEngine.mainMixerNode, format: clickFormat)
                 try builtEngine.start()
                 builtClickPlayer.play()
+                // Pre-warm clickPlayerNode with a silent buffer so the very first
+                // audible click never triggers lazy CoreAudio graph allocation.
+                if let warmup = generatedClicks[.beat] {
+                    builtClickPlayer.volume = 0.0
+                    builtClickPlayer.scheduleBuffer(warmup, at: nil, options: [], completionHandler: nil)
+                }
             } catch {
                 debugLog("Failed to build/start AVAudioEngine: \(error)")
             }
@@ -559,11 +565,14 @@ public final class AudioEngineService: @unchecked Sendable {
             let freq = freqStart + (freqEnd - freqStart) * progress
             phase += 2.0 * .pi * freq / sampleRate
             
-            // Fast 1.5 ms attack to avoid a DC pop, followed by crisp exponential decay.
-            let attack = min(1.0, Double(i) / (0.0015 * sampleRate))
-            let decay = exp(-6.5 * progress)
-            let sample = Float(sin(phase) * attack * decay) * amplitude
-            channel[i] = sample
+            // Fast 1.2 ms attack, punchy harmonic body, and clean exponential decay
+            // so the click cuts cleanly through compressed dance music.
+            let attack = min(1.0, Double(i) / (0.0012 * sampleRate))
+            let decay = exp(-4.0 * progress)
+            let fundamental = sin(phase)
+            let harmonic = 0.35 * sin(phase * 2.0)
+            let raw = Float((fundamental + harmonic) * 0.75 * attack * decay) * amplitude
+            channel[i] = max(-1.0, min(1.0, raw))
         }
         return buffer
     }

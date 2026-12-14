@@ -52,14 +52,11 @@ struct ContentView: View {
         if !audioService.currentTrackTitle.isEmpty {
             PlayerBannerBar(isCompact: isCompact)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, isCompact ? 14 : 24)
-                .padding(.vertical, 6)
-                .background(Color(white: 0.08))
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.08))
-                        .frame(height: 1)
-                }
+                .padding(.horizontal, isCompact ? 14 : 20)
+                .padding(.vertical, 8)
+                .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                .padding(.horizontal, isCompact ? 10 : 16)
+                .padding(.bottom, isCompact ? 4 : 8)
         }
     }
     
@@ -77,14 +74,14 @@ struct ContentView: View {
         NavigationSplitView {
             sidebarView
         } detail: {
-            VStack(spacing: 0) {
-                detailView(for: selectedSection ?? .player)
-                if (selectedSection ?? .player) != .player {
-                    globalPlayerBanner
+            detailView(for: selectedSection ?? .player)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if (selectedSection ?? .player) != .player {
+                        globalPlayerBanner
+                    }
                 }
-            }
-            .id(selectedSection ?? .player)
-            .frame(minWidth: 650, minHeight: 550)
+                .id(selectedSection ?? .player)
+                .frame(minWidth: 650, minHeight: 550)
         }
         .frame(minWidth: 880, minHeight: 600)
         #else
@@ -101,33 +98,33 @@ struct ContentView: View {
             .badge(queue.totalTracksCount)
             .tag(NavigationSection.player)
             
-            VStack(spacing: 0) {
-                NavigationStack {
-                    DanceBucketsView()
-                }
-                globalPlayerBanner
+            NavigationStack {
+                DanceBucketsView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        globalPlayerBanner
+                    }
             }
             .tabItem {
                 Label("Buckets", systemImage: "tray.2.fill")
             }
             .tag(NavigationSection.buckets)
             
-            VStack(spacing: 0) {
-                NavigationStack {
-                    PlaylistsView()
-                }
-                globalPlayerBanner
+            NavigationStack {
+                PlaylistsView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        globalPlayerBanner
+                    }
             }
             .tabItem {
                 Label("Playlists", systemImage: "music.note.list")
             }
             .tag(NavigationSection.playlists)
             
-            VStack(spacing: 0) {
-                NavigationStack {
-                    SettingsView(settings: $settingsStore.settings, showsDoneButton: false)
-                }
-                globalPlayerBanner
+            NavigationStack {
+                SettingsView(settings: $settingsStore.settings, showsDoneButton: false)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        globalPlayerBanner
+                    }
             }
             .tabItem {
                 Label("Setup", systemImage: "gearshape.fill")

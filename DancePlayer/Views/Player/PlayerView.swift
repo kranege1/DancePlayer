@@ -157,6 +157,12 @@ public struct PlayerView: View {
                     PlayerUpNextStrip(fontScale: fontScale) {
                         showUpNextSheet = true
                     }
+                    
+                    PlayerBreakStrip(
+                        isCompact: isCompact,
+                        fontScale: fontScale,
+                        accent: accent
+                    )
                 }
             }
             .padding(.horizontal, isWideTwoColumn ? 0 : (isCompact ? 14 : 24))
@@ -220,17 +226,17 @@ public struct PlayerView: View {
         self.waveformPeaks = peaks
         self.loadedWaveformTrackID = track.id
         
-        if track.beat1OffsetSec == 0.0 && track.bpm > 20.0 {
+        if track.tappedBeat1s.isEmpty && track.beat1OffsetSec == 0.0 && track.bpm > 20.0 {
             Task.detached(priority: .utility) { [track, url] in
-                let detected = DownbeatDetectionService.shared.detectCandidateBeat1(
+                if let estimate = DownbeatDetectionService.shared.detectBeatGrid(
                     in: url,
                     danceType: track.danceType,
                     nominalBPM: track.bpm
-                )
-                if detected > 0.0 {
+                ) {
                     await MainActor.run {
-                        if track.beat1OffsetSec == 0.0 {
-                            track.beat1OffsetSec = detected
+                        if track.tappedBeat1s.isEmpty && track.beat1OffsetSec == 0.0 {
+                            track.beat1OffsetSec = estimate.beat1OffsetSec
+                            track.bpm = estimate.refinedBPM
                         }
                     }
                 }

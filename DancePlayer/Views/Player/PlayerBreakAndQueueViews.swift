@@ -346,18 +346,23 @@ struct PlayerUpNextStrip: View {
                     .foregroundColor(.secondary)
                 
                 if let nextTrack = nextTrackEntry?.track {
-                    Text("Up next")
+                    Text("Next")
                         .font(playerFont(12))
                         .foregroundColor(.secondary)
                     
                     DanceBadgeView(danceType: nextTrack.danceType, isCompact: true)
                     
-                    Text(nextTrack.title)
-                        .font(playerFont(13, weight: .medium))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
+                    MarqueeText(
+                        text: nextTrack.title,
+                        font: playerFont(13, weight: .medium),
+                        color: .white
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 18)
+                    .clipped()
+                    .id(nextTrack.title)
                 } else if entries.isEmpty {
-                    Text("Queue empty • Tap for break & round options")
+                    Text("Queue empty • Tap to view")
                         .font(playerFont(12))
                         .foregroundColor(.secondary)
                         .lineLimit(1)
@@ -386,7 +391,82 @@ struct PlayerUpNextStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Open queue & break settings")
+        .help("Open queue")
+    }
+}
+
+/// Compact single-line summary of the inter-track break settings, mirroring
+/// PlayerUpNextStrip. Tapping opens the full break controls in a popover.
+struct PlayerBreakStrip: View {
+    let isCompact: Bool
+    let fontScale: CGFloat
+    let accent: Color
+    
+    @Bindable private var queue = QueueController.shared
+    @Bindable private var settingsStore = SettingsStore.shared
+    @State private var showBreakPopover = false
+    
+    private func playerFont(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: size * fontScale, weight: weight)
+    }
+    
+    var body: some View {
+        let crossfadeEnabled = settingsStore.settings.crossfadeEnabled
+        let announcementsEnabled = queue.announcementsEnabled && !crossfadeEnabled
+        
+        Button {
+            showBreakPopover.toggle()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: queue.breakMode.iconName)
+                    .font(playerFont(12, weight: .semibold))
+                    .foregroundColor(crossfadeEnabled ? .secondary : accent)
+                
+                Text("Break")
+                    .font(playerFont(12))
+                    .foregroundColor(.secondary)
+                
+                Text(crossfadeEnabled ? "Crossfade 5 s" : "\(Int(queue.breakDurationSec))s")
+                    .font(playerFont(13, weight: .medium).monospacedDigit())
+                    .foregroundColor(.white)
+                
+                Spacer(minLength: 6)
+                
+                HStack(spacing: 10) {
+                    Image(systemName: queue.breakMode.iconName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(crossfadeEnabled ? .white.opacity(0.25) : accent)
+                        .help(queue.breakMode.displayName)
+                    
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(crossfadeEnabled ? accent : .white.opacity(0.25))
+                        .help("Crossfade 5 s")
+                    
+                    Image(systemName: "megaphone")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(announcementsEnabled ? accent : .white.opacity(0.25))
+                        .help("Announcements")
+                }
+                
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .playerDetailBubble(cornerRadius: 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Configure break mode, duration, crossfade & announcements")
+        .popover(isPresented: $showBreakPopover) {
+            PlayerNextBreakCard(isCompact: isCompact, fontScale: fontScale, accent: accent)
+                .frame(minWidth: 280, maxWidth: 340)
+                .padding(10)
+                .background(FuturisticBackground(accent: accent))
+                .presentationCompactAdaptation(.popover)
+        }
     }
 }
 
@@ -495,8 +575,6 @@ struct PlayerUpNextSheet: View {
                     }
                     .padding(14)
                     .playerDetailBubble()
-                    
-                    PlayerNextBreakCard(isCompact: isCompact, fontScale: fontScale, accent: accent)
                 }
                 .padding(16)
             }

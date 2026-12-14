@@ -58,14 +58,13 @@ public struct PlaylistsView: View {
             savedPlaylistsSection
         }
         #if os(macOS)
-        // No alternating bands: with only a few playlists the empty area below the
-        // rows otherwise reads as a stack of placeholder rows.
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
         #else
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color(white: 0.08))
         #endif
+        .background { FuturisticBackground(accent: AudioEngineService.shared.currentTrackDanceType.accentColor) }
         .navigationTitle("Playlists")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
